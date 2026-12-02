@@ -1,4 +1,5 @@
 # How Many Runs Can You Ski in a Day?
+**[Documentation](https://adrien1709.github.io/Planning-a-ski-day/)** · CSCI 310 Final Project
 Github username: adrien1709
 Repository name: Planning-a-ski-day
 
