@@ -12,6 +12,7 @@ genetic algorithm.
 
 import itertools
 import math
+import random
 import time
 
 import numpy as np
@@ -220,6 +221,179 @@ def greedy_route(problem, budget):
         current = choice
 
 
+def decode(problem, chromosome, budget):
+    """Turn an ordering of all the runs into a route that fits the budget.
+
+    The runs are tried in the order of the chromosome. A run is added if
+    there is still time to ski it and come back to the base afterwards,
+    and skipped otherwise.
+
+    Parameters
+    ----------
+    problem : dict
+        From :func:`make_problem`.
+    chromosome : list of int
+        An ordering of all the runs.
+    budget : float
+        Time available, in minutes.
+
+    Returns
+    -------
+    list of int
+        Indexes of the runs kept, in order.
+    """
+    order, elapsed, current = [], 0.0, None
+    for run in chromosome:
+        if current is None:
+            travel = problem["from_base"][run]
+        else:
+            travel = problem["between"][current][run]
+        end = elapsed + travel + problem["ski"][run] + problem["to_base"][run]
+        if end <= budget:
+            elapsed += travel + problem["ski"][run]
+            order.append(run)
+            current = run
+    return order
+
+
+def fitness(problem, order, budget):
+    """Score of a route: the number of runs, then the time left over.
+
+    The time left adds less than half a point, so a route with more runs
+    always wins, and among routes with as many runs the fastest wins.
+
+    Parameters
+    ----------
+    problem : dict
+        From :func:`make_problem`.
+    order : list of int
+        Indexes of the runs, in order.
+    budget : float
+        Time available, in minutes.
+
+    Returns
+    -------
+    float
+        The score. Higher is better.
+    """
+    left = budget - route_minutes(problem, order)
+    return len(order) + 0.5 * left / (budget + 1)
+
+
+def order_crossover(parent_a, parent_b, rng):
+    """Order crossover (OX): child of two orderings of the same runs.
+
+    A slice of ``parent_a`` is copied as it is, and the other runs are
+    added in the order they appear in ``parent_b``.
+
+    Parameters
+    ----------
+    parent_a, parent_b : list of int
+        Two orderings of the same runs.
+    rng : random.Random
+        Random number generator.
+
+    Returns
+    -------
+    list of int
+        The child ordering.
+    """
+    n = len(parent_a)
+    start, end = sorted(rng.sample(range(n + 1), 2))
+    middle = parent_a[start:end]
+    kept = set(middle)
+    rest = [run for run in parent_b if run not in kept]
+    return rest[:start] + middle + rest[start:]
+
+
+def mutate(chromosome, rng):
+    """Swap two runs, or move one run to another place, at random.
+
+    Parameters
+    ----------
+    chromosome : list of int
+        An ordering of the runs, changed in place.
+    rng : random.Random
+        Random number generator.
+    """
+    if len(chromosome) < 2:
+        return
+    i, j = rng.sample(range(len(chromosome)), 2)
+    if rng.random() < 0.5:
+        chromosome[i], chromosome[j] = chromosome[j], chromosome[i]
+    else:
+        chromosome.insert(j, chromosome.pop(i))
+
+
+def genetic_route(problem, budget, population_size=100, generations=300,
+                  mutation_rate=0.3, tournament_size=3, elite=2, seed=0):
+    """Route found with a genetic algorithm.
+
+    A chromosome is an ordering of all the runs, decoded with
+    :func:`decode`. Each generation keeps the best routes (elitism), then
+    fills the population with children of parents chosen by tournament,
+    made with :func:`order_crossover` and sometimes changed with
+    :func:`mutate`. The first population is random, plus one chromosome
+    that starts with the greedy route.
+
+    Parameters
+    ----------
+    problem : dict
+        From :func:`make_problem`.
+    budget : float
+        Time available, in minutes.
+    population_size : int, optional
+        Number of chromosomes in each generation.
+    generations : int, optional
+        Number of generations.
+    mutation_rate : float, optional
+        Probability that a child is mutated.
+    tournament_size : int, optional
+        Number of chromosomes compared to pick each parent.
+    elite : int, optional
+        Number of best chromosomes copied to the next generation unchanged.
+    seed : int, optional
+        Seed of the random number generator, so results can be reproduced.
+
+    Returns
+    -------
+    list of int
+        Indexes of the runs, in the order they are skied.
+    """
+    rng = random.Random(seed)
+    runs = list(range(len(problem["runs"])))
+    if not runs:
+        return []
+
+    def score(chromosome):
+        return fitness(problem, decode(problem, chromosome, budget), budget)
+
+    greedy = greedy_route(problem, budget)
+    population = [greedy + [r for r in rng.sample(runs, len(runs)) if r not in greedy]]
+    while len(population) < population_size:
+        population.append(rng.sample(runs, len(runs)))
+
+    def pick(scores):
+        # Tournament: the best of a few chromosomes chosen at random.
+        contenders = rng.sample(range(len(population)), tournament_size)
+        return population[max(contenders, key=lambda k: scores[k])]
+
+    for _ in range(generations):
+        scores = [score(chromosome) for chromosome in population]
+        ranking = sorted(range(len(population)), key=lambda k: scores[k],
+                         reverse=True)
+        next_population = [list(population[k]) for k in ranking[:elite]]
+        while len(next_population) < population_size:
+            child = order_crossover(pick(scores), pick(scores), rng)
+            if rng.random() < mutation_rate:
+                mutate(child, rng)
+            next_population.append(child)
+        population = next_population
+
+    best = max(population, key=score)
+    return decode(problem, best, budget)
+
+
 def route_edges(graph, problem, order):
     """Every edge of a route, to print it or draw it on the map.
 
@@ -253,15 +427,15 @@ if __name__ == "__main__":
     print(f"{len(problem['runs'])} runs:",
           ", ".join(run["name"] for run in problem["runs"]))
 
-    print("\nBudget   Exact (runs, time)   Greedy (runs)")
+    print("\nBudget   Exact    Greedy   Genetic")
     for hours in (1, 2, 3, 4):
         budget = hours * 60
-        start = time.perf_counter()
-        exact = exact_route(problem, budget)
-        seconds = time.perf_counter() - start
-        greedy = greedy_route(problem, budget)
-        print(f"  {hours} h     {len(exact):2d} runs in {seconds:5.1f} s"
-              f"        {len(greedy):2d} runs")
+        results = []
+        for method in (exact_route, greedy_route, genetic_route):
+            start = time.perf_counter()
+            order = method(problem, budget)
+            results.append(f"{len(order):2d} ({time.perf_counter() - start:4.1f} s)")
+        print(f"  {hours} h    " + "   ".join(results))
 
     order = exact_route(problem, 120)
     print("\nBest route in 2 hours:")
