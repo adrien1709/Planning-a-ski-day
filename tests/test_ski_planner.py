@@ -52,3 +52,31 @@ def test_budget_too_small():
     problem = random_problem(3, random.Random(3))
     assert ski_planner.exact_route(problem, 1) == []
     assert ski_planner.greedy_route(problem, 1) == []
+
+
+def test_genetic_between_greedy_and_exact():
+    rng = random.Random(4)
+    for _ in range(15):
+        problem = random_problem(rng.randint(1, 8), rng)
+        budget = rng.uniform(10, 120)
+        genetic = ski_planner.genetic_route(problem, budget, generations=50)
+        assert len(set(genetic)) == len(genetic)
+        assert ski_planner.route_minutes(problem, genetic) <= budget + 1e-9
+        assert len(genetic) <= len(ski_planner.exact_route(problem, budget))
+        assert len(genetic) >= len(ski_planner.greedy_route(problem, budget))
+
+
+def test_genetic_same_seed_same_route():
+    problem = random_problem(8, random.Random(5))
+    first = ski_planner.genetic_route(problem, 60, generations=30, seed=7)
+    second = ski_planner.genetic_route(problem, 60, generations=30, seed=7)
+    assert first == second
+
+
+def test_order_crossover_keeps_every_run_once():
+    rng = random.Random(6)
+    for _ in range(50):
+        parent_a = rng.sample(range(10), 10)
+        parent_b = rng.sample(range(10), 10)
+        child = ski_planner.order_crossover(parent_a, parent_b, rng)
+        assert sorted(child) == list(range(10))
