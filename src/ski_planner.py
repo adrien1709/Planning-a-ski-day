@@ -24,6 +24,28 @@ import ski_graph
 BASE_LIFT = "Sud"
 
 
+def load(la_mongie_only=True):
+    """Build the graph of La Mongie or of the whole Grand Tourmalet.
+
+    Parameters
+    ----------
+    la_mongie_only : bool, optional
+        ``True`` for La Mongie, ``False`` for the whole Grand Tourmalet.
+
+    Returns
+    -------
+    graph : ski_graph.SkiGraph
+        The graph.
+    problem : dict
+        From :func:`make_problem`, with the bottom of :data:`BASE_LIFT` as
+        the base.
+    """
+    graph = ski_graph.build_graph(
+        ski_data.get_runs(la_mongie_only=la_mongie_only, skip_beginner=False),
+        ski_data.get_lifts(la_mongie_only=la_mongie_only))
+    return graph, make_problem(graph, graph.lift_bottom(BASE_LIFT))
+
+
 def make_problem(graph, base):
     """Everything the planning algorithms need, in a small table.
 
@@ -421,13 +443,10 @@ def route_edges(graph, problem, order):
 
 
 if __name__ == "__main__":
-    graph = ski_graph.build_graph(ski_data.get_runs(skip_beginner=False),
-                                  ski_data.get_lifts())
-    problem = make_problem(graph, graph.lift_bottom(BASE_LIFT))
-    print(f"{len(problem['runs'])} runs:",
+    graph, problem = load(la_mongie_only=True)
+    print(f"La Mongie, {len(problem['runs'])} runs:",
           ", ".join(run["name"] for run in problem["runs"]))
-
-    print("\nBudget   Exact    Greedy   Genetic")
+    print("\nBudget   Exact          Greedy         Genetic")
     for hours in (1, 2, 3, 4):
         budget = hours * 60
         results = []
@@ -435,8 +454,18 @@ if __name__ == "__main__":
             start = time.perf_counter()
             order = method(problem, budget)
             results.append(f"{len(order):2d} ({time.perf_counter() - start:4.1f} s)")
-        print(f"  {hours} h    " + "   ".join(results))
+        print(f"  {hours} h    " + "     ".join(results))
 
     order = exact_route(problem, 120)
     print("\nBest route in 2 hours:")
     ski_graph.print_path(route_edges(graph, problem, order))
+
+    graph, problem = load(la_mongie_only=False)
+    print(f"\nGrand Tourmalet, {len(problem['runs'])} runs "
+          "(too many for the exact method)")
+    print("\nBudget   Greedy   Genetic")
+    for hours in range(1, 8):
+        budget = hours * 60
+        greedy = greedy_route(problem, budget)
+        genetic = genetic_route(problem, budget)
+        print(f"  {hours} h      {len(greedy):2d}       {len(genetic):2d}")

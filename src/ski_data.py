@@ -28,7 +28,7 @@ GRAND_TOURMALET = "Grand Tourmalet"
 COL_DU_TOURMALET_LONGITUDE = 0.1453
 
 #: Lifts that are not part of the ski area (tourist cable cars).
-EXCLUDED_LIFTS = ("Pic du Midi",)
+EXCLUDED_LIFTS = ("Pic du Midi", "Hôtellerie des Laquets")
 
 #: Runs that can only be reached from the excluded lifts (off-piste from
 #: the Pic du Midi).

@@ -45,6 +45,7 @@ ROUTE_COLOR = "#ffd400"
 #: palette).
 EXACT_COLOR = "#2a78d6"
 GREEDY_COLOR = "#eb6834"
+GENETIC_COLOR = "#1baf7a"
 INK = "#3d3d3a"
 GRID = "#e4e3de"
 
@@ -132,7 +133,7 @@ def plot_ski_area(graph, title, filename, route=None, show_links=False):
 
     IMAGES_DIR.mkdir(exist_ok=True)
     path = IMAGES_DIR / filename
-    fig.savefig(path, dpi=150)
+    fig.savefig(path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     return path
 
@@ -215,11 +216,13 @@ def plot_runs_vs_budget(problem, budgets, filename="runs_vs_budget.png"):
     return save(fig, filename)
 
 
-def plot_exact_runtime(problem, budget, filename="exact_runtime.png"):
+def plot_exact_runtime(problem, budget, max_runs=20,
+                       filename="exact_runtime.png"):
     """Running time of the exact method as the number of runs grows.
 
     The method is run on the first ``n`` runs of the problem, for every
-    ``n`` from 6 to the total number of runs.
+    ``n`` from 6 to ``max_runs``. Above about 20 runs, the tables of the
+    method no longer fit in the memory of a normal computer.
 
     Parameters
     ----------
@@ -228,6 +231,8 @@ def plot_exact_runtime(problem, budget, filename="exact_runtime.png"):
     budget : float
         Time budget in minutes. A large budget keeps every state, which
         shows the real cost of the method.
+    max_runs : int, optional
+        Largest number of runs to try.
     filename : str, optional
         Name of the image file.
 
@@ -237,7 +242,7 @@ def plot_exact_runtime(problem, budget, filename="exact_runtime.png"):
         Path of the saved image.
     """
     sizes, seconds = [], []
-    for n in range(6, len(problem["runs"]) + 1):
+    for n in range(6, min(max_runs, len(problem["runs"])) + 1):
         keep = list(range(n))
         small = {
             "runs": problem["runs"][:n],
@@ -265,9 +270,61 @@ def plot_exact_runtime(problem, budget, filename="exact_runtime.png"):
     return save(fig, filename)
 
 
+def plot_heuristics_comparison(mongie, tourmalet, budgets,
+                               filename="heuristics_comparison.png"):
+    """Runs skied by each method, on La Mongie and on the Grand Tourmalet.
+
+    Two panels side by side: on La Mongie the greedy and genetic methods
+    are compared to the optimum; on the Grand Tourmalet, where the exact
+    method cannot run, they are compared to each other.
+
+    Parameters
+    ----------
+    mongie, tourmalet : dict
+        Problems from :func:`ski_planner.make_problem`.
+    budgets : list of int
+        Time budgets to try, in minutes.
+    filename : str, optional
+        Name of the image file.
+
+    Returns
+    -------
+    pathlib.Path
+        Path of the saved image.
+    """
+    hours = [b / 60 for b in budgets]
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 5))
+    panels = [
+        (left, mongie, "La Mongie", True),
+        (right, tourmalet, "Grand Tourmalet", False),
+    ]
+    for ax, problem, title, with_exact in panels:
+        methods = [("Greedy", ski_planner.greedy_route, GREEDY_COLOR, "s", "-"),
+                   ("Genetic", ski_planner.genetic_route, GENETIC_COLOR, "^", "-")]
+        if with_exact:
+            methods.insert(0, ("Exact (optimum)", ski_planner.exact_route,
+                               EXACT_COLOR, "o", "-"))
+        for label, method, color, marker, style in methods:
+            counts = [len(method(problem, b)) for b in budgets]
+            # The genetic line is dashed on La Mongie because it lies on
+            # top of the optimum.
+            if with_exact and label == "Genetic":
+                style = "--"
+            ax.plot(hours, counts, color=color, linewidth=2, marker=marker,
+                    markersize=5, linestyle=style, label=label)
+        ax.axhline(len(problem["runs"]), color=INK, linewidth=0.8,
+                   linestyle=":")
+        ax.set_title(f"{title} ({len(problem['runs'])} runs)", color=INK)
+        ax.set_xlabel("Time budget (hours)", color=INK)
+        ax.set_ylabel("Different runs skied", color=INK)
+        ax.set_ylim(0, len(problem["runs"]) + 2)
+        ax.legend(frameon=False, loc="lower right")
+        style_axes(ax)
+    return save(fig, filename)
+
+
 if __name__ == "__main__":
-    graph = ski_graph.build_graph(ski_data.get_runs(skip_beginner=False),
-                                  ski_data.get_lifts())
+    graph, problem = ski_planner.load(la_mongie_only=True)
     print("Saved", plot_ski_area(graph, "La Mongie: runs and lifts",
                                  "la_mongie_map.png"))
 
@@ -277,12 +334,20 @@ if __name__ == "__main__":
         graph, "Fastest way from the bottom of Sud to the top of Pourteilh",
         "dijkstra_example.png", route=route))
 
-    problem = ski_planner.make_problem(
-        graph, graph.lift_bottom(ski_planner.BASE_LIFT))
     order = ski_planner.exact_route(problem, 120)
     print("Saved", plot_ski_area(
         graph, f"Best route in 2 hours: {len(order)} runs",
         "route_la_mongie.png",
         route=ski_planner.route_edges(graph, problem, order)))
     print("Saved", plot_runs_vs_budget(problem, list(range(30, 361, 30))))
-    print("Saved", plot_exact_runtime(problem, budget=600))
+
+    big_graph, big_problem = ski_planner.load(la_mongie_only=False)
+    print("Saved", plot_exact_runtime(big_problem, budget=600, max_runs=20))
+    print("Saved", plot_heuristics_comparison(problem, big_problem,
+                                              list(range(60, 421, 60))))
+
+    order = ski_planner.genetic_route(big_problem, 240)
+    print("Saved", plot_ski_area(
+        big_graph, f"Grand Tourmalet, best route found in 4 hours: "
+        f"{len(order)} runs", "route_grand_tourmalet.png",
+        route=ski_planner.route_edges(big_graph, big_problem, order)))

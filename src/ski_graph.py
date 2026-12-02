@@ -394,8 +394,8 @@ def add_links(graph, max_distance_m=LINK_DISTANCE_M):
     data has no line there. Each dead end (a node you cannot leave) is
     linked to the nearby nodes you can leave, and each node you cannot
     reach (such as a lift bottom) is linked from the nearby nodes you can
-    reach. The bottom of each run is also linked to every lift that starts
-    nearby. Links are crossed at :data:`LINK_SPEED_KMH`.
+    reach. The bottom of each run and the top of each lift are also linked
+    to every lift that starts nearby. Links are crossed at :data:`LINK_SPEED_KMH`.
 
     Parameters
     ----------
@@ -406,10 +406,13 @@ def add_links(graph, max_distance_m=LINK_DISTANCE_M):
     """
     has_exit = {node for node in graph.positions if graph.adjacency[node]}
     has_entry = {edge["end"] for edge in graph.edges}
-    run_ends = {edge["end"] for edge in graph.edges if edge["kind"] == "run"}
+    # Places where you can stand at the bottom of a lift: the bottom of a
+    # run, or the top of another lift.
+    run_ends = {edge["end"] for edge in graph.edges
+                if edge["kind"] in ("run", "lift")}
     lift_bottoms = {edge["start"] for edge in graph.edges if edge["kind"] == "lift"}
     new_links = set()
-    # From the bottom of a run, you can reach any lift that starts nearby.
+    # From there, you can reach any lift that starts nearby.
     for end in run_ends:
         for bottom in lift_bottoms:
             if distance_m(graph.positions[end], graph.positions[bottom]) <= max_distance_m:
