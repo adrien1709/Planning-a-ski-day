@@ -17,7 +17,6 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
-import ski_data
 import ski_graph
 import ski_planner
 
